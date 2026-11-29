@@ -57,12 +57,27 @@ fun cleanText(phase: VisitPhase, cleanAt: Instant?, now: Instant): String = when
  * When cleaning is due. Whisker logs the visit within seconds of her leaving, stamped with the moment she
  * left, so that time plus the robot's wait setting is exact, even if the app was opened mid-wait.
  * [fallback] is the phone's own clock from seeing her leave, used until the visit entry shows up.
+ *
+ * The newest logged visit is not always the one this wait belongs to: the robot restarts its wait when
+ * she steps back in, and Whisker does not log every visit. So a logged time is trusted only when it
+ * agrees with the phone's own clock, or, with no clock to compare against, while it is not yet overdue.
+ * Otherwise the end is unknown (null), never a countdown stuck at 0:00.
  */
-fun cleanDueAt(phase: VisitPhase, lastVisitEnd: Instant?, lastCleaned: Instant?, waitMinutes: Int?, fallback: Instant?): Instant? {
+fun cleanDueAt(phase: VisitPhase, lastVisitEnd: Instant?, lastCleaned: Instant?, waitMinutes: Int?, fallback: Instant?, now: Instant): Instant? {
     if (phase != VisitPhase.Waiting) return null
     val fresh = lastVisitEnd?.takeIf { lastCleaned == null || it > lastCleaned }
-    return fresh?.plus(Duration.ofMinutes((waitMinutes ?: DEFAULT_WAIT_MIN).toLong())) ?: fallback
+    val logged = fresh?.plus(Duration.ofMinutes((waitMinutes ?: DEFAULT_WAIT_MIN).toLong())) ?: return fallback
+    return when {
+        fallback != null -> if (logged < fallback.minus(SEEN_LATE)) fallback else logged
+        logged < now.minus(OVERDUE) -> null
+        else -> logged
+    }
 }
+
+/** The phone sees her leave at most this long after she did; a logged visit older than that is another visit. */
+private val SEEN_LATE = Duration.ofSeconds(60)
+/** The robot starts cleaning on time; still waiting this long after is a wait that began later. */
+private val OVERDUE = Duration.ofSeconds(15)
 
 /** The Clean button: the time left while waiting (tap to clean at once), otherwise "Clean now". */
 fun cleanButtonText(phase: VisitPhase, cleanAt: Instant?, now: Instant): String =

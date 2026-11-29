@@ -37,6 +37,7 @@ class LitterManagerTest {
     private var now: Instant = Instant.parse("2026-11-23T15:00:00Z")
     private lateinit var manager: LitterManager
     private val notes = mutableListOf<String>()
+    private val events = mutableListOf<Pair<ApplyResult, Decision?>>()
     private val whiskerDefault = (0..6).map { SleepEntry(it, false, 480, 480) }
 
     @Before fun setUp() {
@@ -44,7 +45,7 @@ class LitterManagerTest {
         val http = OkHttpClient()
         val session = WhiskerSession(CognitoAuth(http, server.url("/").toString(), "c"), FakeSecretStore(Secrets("cat@example.com", "pw", "r1")))
         val api = WhiskerApi(http, server.url("/").toString(), "nessa/test", session::invalidate, session::idToken)
-        manager = LitterManager(api, FakeRobotChoiceStore(), store, now = { now }, pause = { }, onNote = { notes += it })
+        manager = LitterManager(api, FakeRobotChoiceStore(), store, now = { now }, pause = { }, onEvent = { result, decision, _ -> events += result to decision }, onNote = { notes += it })
     }
 
     @After fun tearDown() { runCatching { server.shutdown() } }
@@ -424,5 +425,25 @@ class LitterManagerTest {
         server.enqueue(tokens()); server.enqueue(robot(allDay, array = true, sleeping = true))
         manager.sleepNow(2)
         assertNull(manager.state.value.wake)
+    }
+
+    @Test fun `the robot waking by its own schedule is reported even though nothing was written`() = runBlocking {
+        // Monday 6:00: inside Bedtime, and the robot already holds the schedule.
+        now = Instant.parse("2026-11-23T11:00:00Z")
+        server.enqueue(tokens()); server.enqueue(robot(nativeWeek(WeekSchedule.default(), Presence.Unknown, 1, 360), sleeping = true, array = true))
+        assertEquals(ApplyResult.AlreadyRight, manager.setEnabled(true))
+        assertTrue(events.none { it.first == ApplyResult.Applied })
+
+        // 7:00: Bedtime is over. Nothing to write, but the change is reported once.
+        now = Instant.parse("2026-11-23T12:00:00Z")
+        server.enqueue(robot(nativeWeek(WeekSchedule.default(), Presence.Unknown, 1, 420), array = true))
+        assertEquals(ApplyResult.AlreadyRight, manager.apply())
+        assertEquals(listOf(ApplyResult.Applied to false), events.filter { it.first == ApplyResult.Applied }.map { it.first to it.second?.rest })
+
+        now = Instant.parse("2026-11-23T12:15:00Z")
+        server.enqueue(robot(nativeWeek(WeekSchedule.default(), Presence.Unknown, 1, 435), array = true))
+        manager.apply()
+        assertEquals(1, events.count { it.first == ApplyResult.Applied })
+        assertTrue(requests().none { it.method == "PATCH" })
     }
 }

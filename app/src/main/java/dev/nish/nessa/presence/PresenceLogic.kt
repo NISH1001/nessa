@@ -40,6 +40,27 @@ data class LocationFix(val lat: Double, val lon: Double, val accuracyM: Float, v
     override fun toString() = "LocationFix(at=$at)"
 }
 
+/**
+ * The Wi-Fi networks the phone is on right now. Android reports each network separately, and when the
+ * phone moves from one to another it can report the old one lost after the new one is already up. Only
+ * losing the last one means the phone is off Wi-Fi.
+ */
+class WifiNetworks<N> {
+    private val live = LinkedHashMap<N, WifiReading>()
+
+    @Synchronized fun changed(network: N, reading: WifiReading): WifiReading {
+        live.remove(network)
+        live[network] = reading
+        return reading
+    }
+
+    /** What the phone is on once [network] is gone: the newest one left, or nothing. */
+    @Synchronized fun lost(network: N): WifiReading {
+        live.remove(network)
+        return live.values.lastOrNull() ?: WifiReading.NotOnWifi
+    }
+}
+
 /** What one source says. Off means the owner hasn't set it up or has turned it off. */
 enum class Signal { Home, Away, Unknown, Off }
 

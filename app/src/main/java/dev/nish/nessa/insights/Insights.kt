@@ -68,6 +68,7 @@ private const val RELIABLE_VISIT_SEC = 60
 private const val BUSY_FACTOR = 2.0
 private const val RETURN_TRIP_MIN = 15L
 private const val WEIGHT_DROP = 0.05
+private const val MIN_WEIGHT_READINGS = 5
 private const val NO_VISIT_HOURS = 24L
 private const val MAX_INTERRUPTIONS = 2
 
@@ -85,6 +86,8 @@ fun buildInsights(
     zone: ZoneId,
     now: Instant,
     filterDue: LocalDate?,
+    /** Whisker's own estimate of her weight, if known. */
+    whiskerLb: Double? = null,
 ): InsightsModel {
     val acts = activities.sortedBy { it.at }
     val today = now.atZone(zone).toLocalDate()
@@ -103,8 +106,10 @@ fun buildInsights(
     val weightWindow = visits.filter { it.weightLb != null && inBaseline(dayOf(it)) }
     // Anchor on the visits Whisker matched to her (it only does when the weight fits); without any,
     // fall back to long visits, which are more often a full reading than a paw on the edge.
-    val anchor = median(weightWindow.filter { it.assignedToPet }.map { it.weightLb!! })
+    val ownAnchor = median(weightWindow.filter { it.assignedToPet }.map { it.weightLb!! })
         ?: median(weightWindow.filter { (it.durationSec ?: 0) > RELIABLE_VISIT_SEC }.map { it.weightLb!! })
+    // Whisker's estimate is the better anchor, but only while it agrees with ours: each checks the other.
+    val anchor = whiskerLb?.takeIf { it > 0 && (ownAnchor == null || abs(it - ownAnchor) / ownAnchor <= OUTLIER) } ?: ownAnchor
     val usualLb = anchor?.let { a -> median(weightWindow.map { it.weightLb!! }.filter { abs(it - a) / a <= OUTLIER }) }
     fun isOutlier(lb: Double) = usualLb != null && abs(lb - usualLb) / usualLb > OUTLIER
     val weight = WeightCard(
@@ -177,7 +182,9 @@ fun buildInsights(
         val before = visits.filter { it.weightLb != null && !isOutlier(it.weightLb) && dayOf(it) <= today.minusDays(14) && dayOf(it) > today.minusDays(44) }.map { it.weightLb!! }
         val recentMedian = median(recent)
         val beforeMedian = median(before)
-        val drop = if (recentMedian != null && beforeMedian != null && beforeMedian > 0) (beforeMedian - recentMedian) / beforeMedian else 0.0
+        // A median of one or two readings proves nothing: both sides need a few before a drop is called.
+        val comparable = recent.size >= MIN_WEIGHT_READINGS && before.size >= MIN_WEIGHT_READINGS
+        val drop = if (comparable && recentMedian != null && beforeMedian != null && beforeMedian > 0) (beforeMedian - recentMedian) / beforeMedian else 0.0
         items += if (drop >= WEIGHT_DROP) HealthItem(Check.Weight, false, "Weight down ${(drop * 100).roundToInt()}% in 2 weeks")
         else HealthItem(Check.Weight, true, usualLb?.let { String.format(Locale.US, "Weight steady · %.1f lb", it) } ?: "Weight steady")
 

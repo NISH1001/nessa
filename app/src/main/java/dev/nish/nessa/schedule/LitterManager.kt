@@ -60,6 +60,8 @@ data class ManagerState(
     val sleepNow: SleepNow? = null,
     val powerOff: PowerOff? = null,
     val wake: WakeHold? = null,
+    /** Whether the rule had the robot resting at the last check, to notice it changing by its own schedule. */
+    val lastRest: Boolean? = null,
 ) {
     /** Whether background checks are needed: sleep management is on, or a Sleep now or Power off is running. */
     val needsChecks: Boolean get() = enabled || sleepNow != null || powerOff != null
@@ -91,7 +93,10 @@ class LitterManager(
     private val presence: () -> Presence = { Presence.Unknown },
     private val now: () -> Instant = Instant::now,
     private val pause: suspend () -> Unit = { delay(3000) },
-    /** Told about every attempt to change the robot, for the Log tab. A null decision means a restore. */
+    /**
+     * Told about every attempt to change the robot, for the Log tab. A null decision means a restore.
+     * Also told, as Applied, when the robot went to sleep or woke by the schedule it already holds.
+     */
     private val onEvent: suspend (ApplyResult, Decision?, String?) -> Unit = { _, _, _ -> },
     /** Told about things the owner did by hand, for the Log tab. */
     private val onNote: suspend (String) -> Unit = {},
@@ -300,7 +305,11 @@ class LitterManager(
                 nextCheckAt = nextCheck,
                 lastAppliedAt = if (result.first == ApplyResult.Failed) _status.value.lastAppliedAt else now(),
             )
-            onEvent(result.first, decision, result.second)
+            // The robot keeps its nights itself, so a window starting or ending needs no write. Log it anyway.
+            val before = _state.value.lastRest
+            val onItsOwn = result.first == ApplyResult.AlreadyRight && before != null && before != decision.rest
+            if (result.first != ApplyResult.Failed && before != decision.rest) save(_state.value.copy(lastRest = decision.rest))
+            onEvent(if (onItsOwn) ApplyResult.Applied else result.first, decision, result.second)
             result.first
         } catch (e: WhiskerException) {
             onEvent(ApplyResult.Failed, null, e.plainText())

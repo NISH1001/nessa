@@ -101,17 +101,21 @@ class PresenceService : Service() {
     private fun watchWifi() {
         val cm = getSystemService(ConnectivityManager::class.java)
         // FLAG_INCLUDE_LOCATION_INFO is what lets Android hand over the Wi-Fi name (needs location permission).
+        val networks = WifiNetworks<Network>()
         val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val name = (caps.transportInfo as? WifiInfo)?.ssid
                 val reading = if (name == null || name == WifiManager.UNKNOWN_SSID) WifiReading.NameHidden else WifiReading.Connected(name)
                 Log.i(TAG, "wifi: capabilities changed, name ${if (reading is WifiReading.Connected) "known" else "hidden"}")
+                networks.changed(network, reading)
                 scope.launch { engine.onWifi(reading) }
             }
 
             override fun onLost(network: Network) {
-                Log.i(TAG, "wifi: lost")
-                scope.launch { engine.onWifi(WifiReading.NotOnWifi) }
+                // Another Wi-Fi network may already be up: only losing the last one means off Wi-Fi.
+                val reading = networks.lost(network)
+                Log.i(TAG, "wifi: lost, ${if (reading == WifiReading.NotOnWifi) "off Wi-Fi" else "still on another"}")
+                scope.launch { engine.onWifi(reading) }
             }
         }
         cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)

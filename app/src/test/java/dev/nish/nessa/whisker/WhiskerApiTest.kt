@@ -25,6 +25,38 @@ class WhiskerApiTest {
 
     @After fun tearDown() { runCatching { server.shutdown() } }
 
+    /** A token shaped like Whisker's, carrying the user id in its "mid" claim. Unsigned, made up. */
+    private fun tokenFor(userId: String): String {
+        val b64 = java.util.Base64.getUrlEncoder().withoutPadding()
+        return "h." + b64.encodeToString("""{"mid":"$userId"}""".toByteArray()) + ".s"
+    }
+
+    @Test fun `pets asks the pet profile service for this user's pets`() = runTest {
+        val petApi = WhiskerApi(OkHttpClient(), server.url("/").toString(), "nessa/test") { tokenFor("user-7") }
+        petApi.petUrl = server.url("/graphql/").toString()
+        server.enqueue(MockResponse().setBody("""{"data":{"getPetsByUser":[{"petId":"PET-TEST","name":"Cat","weight":9.25,"lastWeightReading":9.9,"isActive":true,"somethingNew":1}]}}"""))
+        assertEquals(listOf(Pet("PET-TEST", "Cat", 9.25, 9.9, true)), petApi.pets())
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/graphql/", req.path)
+        assertEquals("Bearer ${tokenFor("user-7")}", req.getHeader("authorization"))
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("getPetsByUser"))
+        assertTrue(body.contains(""""userId":"user-7""""))
+    }
+
+    @Test fun `pets is empty without asking when the token names no user`() = runTest {
+        assertEquals(emptyList<Pet>(), api.pets())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `pets is empty when Whisker returns no data`() = runTest {
+        val petApi = WhiskerApi(OkHttpClient(), server.url("/").toString(), "nessa/test") { tokenFor("user-7") }
+        petApi.petUrl = server.url("/graphql/").toString()
+        server.enqueue(MockResponse().setBody("""{"data":{"getPetsByUser":null}}"""))
+        assertEquals(emptyList<Pet>(), petApi.pets())
+    }
+
     @Test fun `robots sends GET robots with bearer token and user agent`() = runTest {
         server.enqueue(MockResponse().setBody(Fixtures.text("robots.json")))
         val robots = api.robots()

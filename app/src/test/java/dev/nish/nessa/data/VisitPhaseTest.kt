@@ -86,15 +86,33 @@ class VisitPhaseTest {
 
     @Test fun `cleaning is due the wait setting after the logged end of the visit`() {
         val left = t0
-        assertEquals(left.plusSeconds(420), cleanDueAt(VisitPhase.Waiting, left, left.minusSeconds(3600), 7, fallback = null))
-        assertEquals(left.plusSeconds(420), cleanDueAt(VisitPhase.Waiting, left, null, 7, fallback = left.plusSeconds(999)))
+        val now = left.plusSeconds(60)
+        // App opened mid-wait: only the logged visit is known.
+        assertEquals(left.plusSeconds(420), cleanDueAt(VisitPhase.Waiting, left, left.minusSeconds(3600), 7, fallback = null, now = now))
+        // The phone saw her leave a few seconds late: the logged time is the exact one.
+        assertEquals(left.plusSeconds(420), cleanDueAt(VisitPhase.Waiting, left, null, 7, fallback = left.plusSeconds(424), now = now))
     }
 
     @Test fun `an old visit already cleaned up after falls back to the phone's own clock`() {
         val fallback = t0.plusSeconds(300)
-        assertEquals(fallback, cleanDueAt(VisitPhase.Waiting, t0.minusSeconds(7200), t0.minusSeconds(3600), 7, fallback))
-        assertEquals(null, cleanDueAt(VisitPhase.Waiting, null, null, 7, null))
-        assertEquals(null, cleanDueAt(VisitPhase.CatInside, t0, null, 7, t0))
+        assertEquals(fallback, cleanDueAt(VisitPhase.Waiting, t0.minusSeconds(7200), t0.minusSeconds(3600), 7, fallback, now = t0))
+        assertEquals(null, cleanDueAt(VisitPhase.Waiting, null, null, 7, null, now = t0))
+        assertEquals(null, cleanDueAt(VisitPhase.CatInside, t0, null, 7, t0, now = t0))
+    }
+
+    @Test fun `a wait that restarted after the logged visit uses the phone's own clock`() {
+        // She left at t0 (logged), stepped back in, and left again 5 minutes later; Whisker logged no second visit.
+        val secondLeave = t0.plusSeconds(300)
+        val fallback = secondLeave.plusSeconds(600)
+        assertEquals(fallback, cleanDueAt(VisitPhase.Waiting, t0, null, 10, fallback, now = secondLeave.plusSeconds(180)))
+    }
+
+    @Test fun `a logged visit whose wait is long over says nothing about this wait`() {
+        // Opened mid-wait: the robot is 3 minutes into a 10 minute wait, but the last logged visit is hours old.
+        val now = t0
+        assertEquals(null, cleanDueAt(VisitPhase.Waiting, now.minusSeconds(4 * 3600), now.minusSeconds(8 * 3600), 10, fallback = null, now = now))
+        // A few seconds past due is just the robot about to start: keep showing 0:00.
+        assertEquals(now.minusSeconds(5), cleanDueAt(VisitPhase.Waiting, now.minusSeconds(605), null, 10, fallback = null, now = now))
     }
 
     @Test fun `the button shows just the time left while waiting`() {

@@ -245,6 +245,11 @@ changes how much history the charts show.
   or, if there are none, of visits longer than 60 seconds. Checked on real data: unmatched readings
   were 3–6, 19 and 30 lb; matched ones 7.3–9.4 lb. Outliers
   are still shown, hollow.
+  **Whisker's own estimate** (pet profile service, `weight` field, fetched at each history sync) replaces
+  that anchor while it is within 15% of it, or when there is no anchor of ours; otherwise ours stands, so
+  each checks the other. Compared 2026-11-29: Whisker 9.26 lb, ours 9.3 lb.
+- The weight health check needs at least 5 readings on each side before it calls a drop (seen
+  2026-11-29: the "30 days before" side was a single reading).
 - All times in the robot's own timezone.
 - Medians, never means.
 - Same short wording and status colors as the rest of the app; amber for "look at this".
@@ -301,7 +306,16 @@ control looks, the empty and "collecting data" states.
     Cleaning is due at that time plus `litterRobotSettings.cycleDelay` minutes: predicted and actual
     start matched to the second. Until the entry shows up the phone's own clock is the fallback.
   - Cleaning reports `StRobotClean`, indicator `CYCLING`, display `DcModeCycle`.
+  - The newest logged visit is not always the one the wait belongs to (the robot restarts the wait
+    when she steps back in; Whisker misses visits). Seen 2026-11-29: robot 3 min into a 10 min wait,
+    app stuck at 0:00. A logged time is used only if it agrees with the phone's clock or is not yet
+    overdue; otherwise "Cleaning soon" and the button reads "Clean now".
+  - ❓ Unverified: that `CLEAN_CYCLE` sent during the wait starts a cleaning. The app says "Cleaning
+    started" as soon as Whisker accepts the command, without checking the robot.
   - Asleep with a visit since the last cleaning: "… · clean pending" (not yet seen on the robot).
+- **Log shows the robot's own sleeps and wakes**: the robot keeps its nights itself, so a window
+  starting or ending needs no write from the phone. The check at that moment still logs
+  "Litter sleeping · Bedtime" / "Litter active · Home", stamped when the check ran.
 - **Wake up**: whenever the rule has the robot asleep (Bedtime, a window, away), the Sleep now button
   reads Wake up. It keeps the robot active until that sleep would have ended (or 2 h when there is no
   end, as when away), or until home/away changes; then the rule takes over. Done by switching today's
