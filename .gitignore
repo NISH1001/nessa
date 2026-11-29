@@ -18,5 +18,6 @@ build/
 *.keystore
 
 # Tool scratch
+tmp/
 .superpowers/
 docs/superpowers/
