@@ -240,4 +240,37 @@ class InsightsTest {
         assertNull(m.hours.busiest)
         assertEquals(0, m.robot.cleaningsToday); assertNull(m.robot.drawerPercent); assertNull(m.robot.drawerFullInDays)
     }
+
+    @Test fun `Whisker's own estimate is the anchor when it is close to ours`() {
+        val acts = (1..4).map { visit(today.minusDays(it.toLong()), 8, sec = 200, lb = 8.0) } +
+            (1..3).map { visit(today.minusDays(it.toLong()), 12, sec = 30, lb = 7.0) } +
+            (1..6).map { visit(today.minusDays(it.toLong()), 18, sec = 30, lb = 10.0) }
+        // Ours anchors on the long visits at 8.0: the band 6.8 to 9.2 keeps the 7.0s and drops the 10.0s.
+        assertEquals(8.0, build(acts).weight.usualLb!!, 0.001)
+        // Whisker says 9.0, within 15% of ours, so it anchors: the band 7.65 to 10.35 drops the 7.0s and keeps the 10.0s.
+        assertEquals(10.0, buildInsights(acts, emptyList(), Range.Month, zone, now, null, whiskerLb = 9.0).weight.usualLb!!, 0.001)
+    }
+
+    @Test fun `a Whisker estimate far from ours is ignored`() {
+        val acts = (1..6).map { visit(today.minusDays(it.toLong()), 8, sec = 200, lb = 8.0) } +
+            (1..7).map { visit(today.minusDays(it.toLong()), 18, sec = 30, lb = 12.0) }
+        // 12.0 is 50% above our 8.0 anchor: not trusted, so the 12.0 readings stay out.
+        assertEquals(8.0, buildInsights(acts, emptyList(), Range.Month, zone, now, null, whiskerLb = 12.0).weight.usualLb!!, 0.001)
+    }
+
+    @Test fun `with no anchor of our own Whisker's estimate is used`() {
+        // Only short, unmatched visits: nothing of ours to anchor on.
+        val acts = (1..5).map { visit(today.minusDays(it.toLong()), 8, sec = 30, lb = 9.0) } + (1..6).map { visit(today.minusDays(it.toLong()), 9, sec = 30, lb = 3.0) }
+        assertNull(build(acts).weight.usualLb)
+        assertEquals(9.0, buildInsights(acts, emptyList(), Range.Month, zone, now, null, whiskerLb = 9.2).weight.usualLb!!, 0.001)
+    }
+
+    @Test fun `a weight drop needs enough readings on both sides to be called`() {
+        // Twenty days of 8.0 lately, but only two readings from before, both high: too few to compare against.
+        val few = history(14, lb = 8.0) + (20..21).map { visit(today.minusDays(it.toLong()), 8, lb = 9.0) } + (15..40).map { clean(today.minusDays(it.toLong()), 9) }
+        assertTrue(build(few).health.items.first { it.check == Check.Weight }.ok)
+        // With a week of readings from before, the same drop is real.
+        val enough = history(14, lb = 8.0) + (20..26).map { visit(today.minusDays(it.toLong()), 8, lb = 9.0) } + (15..40).map { clean(today.minusDays(it.toLong()), 9) }
+        assertFalse(build(enough).health.items.first { it.check == Check.Weight }.ok)
+    }
 }

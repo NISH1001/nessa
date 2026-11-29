@@ -84,7 +84,7 @@ class LitterRepository(
                 lastVisit = visits.maxByOrNull { parseInstant(it.timestamp) ?: Instant.MIN },
                 fetchedAt = now(),
                 phase = countdown.phase,
-                cleanAt = cleanDueAt(phase, lastVisitEnd, lastCleaned, robot.litterRobotSettings?.cycleDelay, countdown.cleanAt),
+                cleanAt = cleanDueAt(phase, lastVisitEnd, lastCleaned, robot.litterRobotSettings?.cycleDelay, countdown.cleanAt, now()),
                 cleanPending = lastVisitEnd != null && (lastCleaned == null || lastVisitEnd > lastCleaned),
             )
         } catch (e: WhiskerException.NeedsReconnect) {

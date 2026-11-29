@@ -3,7 +3,11 @@ package dev.nish.nessa.whisker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -42,22 +46,46 @@ class WhiskerApi(
     suspend fun activities(serial: String, limit: Int = 50, offset: Int = 0): List<Activity> =
         decode(call("GET", "robots/$serial/activities?limit=$limit&offset=$offset"))
 
-    private suspend fun call(method: String, path: String, body: RequestBody? = null): Pair<Int, String> {
-        val first = send(method, path, body, idToken())
+    /** Where the pet profile service lives; changed only by tests. */
+    internal var petUrl: String = PET_URL
+
+    /**
+     * The account's pets, from Whisker's separate pet profile service (pylitterbot pet.py, query_by_user).
+     * The user id comes from the token itself, as in pylitterbot's session.get_user_id.
+     */
+    suspend fun pets(): List<Pet> {
+        val userId = userIdOf(idToken()) ?: return emptyList()
+        val body = buildJsonObject {
+            put("query", PETS_QUERY)
+            put("variables", buildJsonObject { put("userId", userId) })
+        }.toString()
+        val response = call("POST", "", body.toByteArray().toRequestBody(JSON), base = petUrl)
+        return try {
+            val pets = WhiskerJson.parseToJsonElement(response.second).jsonObject["data"]?.jsonObject?.get("getPetsByUser")
+            if (pets == null || pets is JsonNull) emptyList() else WhiskerJson.decodeFromJsonElement(pets)
+        } catch (e: SerializationException) {
+            throw WhiskerException.Server(response.first, "UnexpectedBody")
+        } catch (e: IllegalArgumentException) {
+            throw WhiskerException.Server(response.first, "UnexpectedBody")
+        }
+    }
+
+    private suspend fun call(method: String, path: String, body: RequestBody? = null, base: String = baseUrl): Pair<Int, String> {
+        val first = send(method, path, body, idToken(), base)
         if (first.first !in REFUSED) return checked(first)
         // Whisker refused a token we thought was good (revoked, or the phone's clock is off).
         // Renew it and try once more. If the sign-in itself is dead, idToken() throws NeedsReconnect.
         invalidateToken()
-        return checked(send(method, path, body, idToken()))
+        return checked(send(method, path, body, idToken(), base))
     }
 
     private fun checked(response: Pair<Int, String>): Pair<Int, String> =
         if (response.first in 200..299) response else throw WhiskerException.Server(response.first, null)
 
-    private suspend fun send(method: String, path: String, body: RequestBody?, token: String): Pair<Int, String> =
+    private suspend fun send(method: String, path: String, body: RequestBody?, token: String, base: String): Pair<Int, String> =
         withContext(Dispatchers.IO) {
             val request = Request.Builder()
-                .url(baseUrl.trimEnd('/') + "/" + path)
+                .url(base.trimEnd('/') + "/" + path)
                 .header("authorization", "Bearer $token")
                 .header("User-Agent", userAgent)
                 .method(method, body)
@@ -77,6 +105,15 @@ class WhiskerApi(
 
     companion object {
         const val API_URL = "https://ub.prod.iothings.site/"
+        const val PET_URL = "https://pet-profile.iothings.site/graphql/"
+        private const val PETS_QUERY =
+            "query GetPetsByUser(\$userId: String!) { getPetsByUser(userId: \$userId) { petId name weight lastWeightReading isActive } }"
+
+        /** The Whisker user id inside an id token (its "mid" claim), or null if the token isn't one. */
+        fun userIdOf(idToken: String): String? = runCatching {
+            val payload = java.util.Base64.getUrlDecoder().decode(idToken.split('.')[1])
+            WhiskerJson.parseToJsonElement(String(payload)).jsonObject["mid"]?.jsonPrimitive?.content
+        }.getOrNull()
         private val JSON = "application/json".toMediaType()
         private val REFUSED = setOf(401, 403)
     }

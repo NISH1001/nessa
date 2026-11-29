@@ -39,6 +39,23 @@ class HistorySyncTest {
         },
     )
 
+    @Test fun `sync keeps Whisker's estimate of her weight`() = runBlocking {
+        val b64 = java.util.Base64.getUrlEncoder().withoutPadding()
+        val token = "h." + b64.encodeToString("""{"mid":"u1"}""".toByteArray()) + ".s"
+        val api = WhiskerApi(OkHttpClient(), server.url("/").toString(), "t") { token }
+        api.petUrl = server.url("/graphql/").toString()
+        val withPets = HistorySync(api, FakeRobotChoiceStore(), store, progress) { now }
+        server.enqueue(robots); server.enqueue(page(0, 1))
+        server.enqueue(MockResponse().setBody("""{"data":{"getPetsByUser":[{"petId":"P1","weight":9.25}]}}"""))
+        assertNull(withPets.sync())
+        assertEquals(9.25, progress.weight.value)
+
+        // A failure fetching pets neither fails the sync nor forgets the last estimate.
+        server.enqueue(robots); server.enqueue(page(0, 1)); server.enqueue(MockResponse().setResponseCode(500))
+        assertNull(withPets.sync())
+        assertEquals(9.25, progress.weight.value)
+    }
+
     @Test fun `first sync stores every page`() = runBlocking {
         server.enqueue(robots); server.enqueue(page(0, 100)); server.enqueue(page(100, 100)); server.enqueue(page(200, 30))
         assertNull(sync.sync())
@@ -101,6 +118,19 @@ class HistorySyncTest {
 }
 
 class FakeSyncProgress(var done: Boolean = false) : SyncProgress {
+    val weight = kotlinx.coroutines.flow.MutableStateFlow<Double?>(null)
     override suspend fun backfillDone() = done
     override suspend fun markBackfillDone() { done = true }
+    override fun whiskerWeight() = weight
+    override suspend fun setWhiskerWeight(lb: Double) { weight.value = lb }
+}
+
+class PickPetTest {
+    private val a = dev.nish.nessa.whisker.Pet("A", "One", 9.0)
+    private val b = dev.nish.nessa.whisker.Pet("B", "Two", 12.0)
+
+    @Test fun `the pet from the latest visit wins`() = assertEquals(b, pickPet(listOf(a, b), listOf("B")))
+    @Test fun `an only pet is the one`() = assertEquals(a, pickPet(listOf(a), emptyList()))
+    @Test fun `several pets and no visit to go by picks none`() = assertNull(pickPet(listOf(a, b), emptyList()))
+    @Test fun `a pet no longer active is not picked by default`() = assertEquals(a, pickPet(listOf(a, b.copy(isActive = false)), emptyList()))
 }

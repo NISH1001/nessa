@@ -61,7 +61,7 @@ private fun duration(sec: Int): String = if (sec < 60) "$sec sec" else "${(sec +
 @Composable
 fun InsightsSection(scroll: ScrollState) {
     val container = appContainer()
-    val vm: InsightsViewModel = viewModel(factory = viewModelFactory { initializer { InsightsViewModel(container.history, container.litter) } })
+    val vm: InsightsViewModel = viewModel(factory = viewModelFactory { initializer { InsightsViewModel(container.history, container.litter, container.historySync.whiskerWeight) } })
     val model by vm.model.collectAsStateWithLifecycle()
     val range by vm.range.collectAsStateWithLifecycle()
     val litter by container.litter.state.collectAsStateWithLifecycle()

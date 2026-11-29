@@ -10,6 +10,7 @@ import dev.nish.nessa.insights.Range
 import dev.nish.nessa.insights.buildInsights
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Recomputes the insights whenever the history, the range, the robot or the time of day changes. */
-class InsightsViewModel(store: HistoryStore, litter: LitterRepository) : ViewModel() {
+class InsightsViewModel(store: HistoryStore, litter: LitterRepository, whiskerWeight: Flow<Double?>) : ViewModel() {
     private val _range = MutableStateFlow(Range.Month)
     val range: StateFlow<Range> = _range
 
@@ -44,7 +45,9 @@ class InsightsViewModel(store: HistoryStore, litter: LitterRepository) : ViewMod
         zone to LitterRepository.parseInstant(robot?.nextFilterReplacementDate)?.atZone(zone)?.toLocalDate()
     }.distinctUntilChanged()
 
-    val model: StateFlow<InsightsModel?> = combine(store.activitiesFlow(), store.readingsFlow(), _range, robotFacts, clock) { acts, readings, range, (zone, filterDue), now ->
-        buildInsights(acts, readings, range, zone, now, filterDue)
+    private val rangeAndWeight = combine(_range, whiskerWeight) { range, lb -> range to lb }
+
+    val model: StateFlow<InsightsModel?> = combine(store.activitiesFlow(), store.readingsFlow(), rangeAndWeight, robotFacts, clock) { acts, readings, (range, whiskerLb), (zone, filterDue), now ->
+        buildInsights(acts, readings, range, zone, now, filterDue, whiskerLb)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }

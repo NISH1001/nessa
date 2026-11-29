@@ -89,4 +89,17 @@ data class Activity(
     val messageId: String? = null,
 )
 
+/**
+ * A pet from Whisker's pet profile service (see pylitterbot pet.py). [weight] is Whisker's own estimate
+ * of the pet's weight and [lastWeightReading] the latest reading, both in pounds.
+ */
+@Serializable
+data class Pet(
+    val petId: String = "",
+    val name: String? = null,
+    val weight: Double? = null,
+    val lastWeightReading: Double? = null,
+    val isActive: Boolean? = null,
+)
+
 enum class RobotCommand { CLEAN_CYCLE, POWER_ON, POWER_OFF }

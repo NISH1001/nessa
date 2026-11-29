@@ -130,4 +130,14 @@ class PresenceLogicTest {
         assertEquals("Away in 14:05", countdownText(t0.plusSeconds(14 * 60 + 5), t0))
         assertEquals("Away in 0:00", countdownText(t0.minusSeconds(3), t0))
     }
+
+    @Test fun `losing the old network after joining a new one does not mean off Wi-Fi`() {
+        val nets = WifiNetworks<Int>()
+        assertEquals(WifiReading.Connected("guest"), nets.changed(1, WifiReading.Connected("guest")))
+        // The phone joins home Wi-Fi before it lets go of the other network.
+        assertEquals(WifiReading.Connected("home"), nets.changed(2, WifiReading.Connected("home")))
+        assertEquals(WifiReading.Connected("home"), nets.lost(1))
+        assertEquals(WifiReading.NotOnWifi, nets.lost(2))
+        assertEquals(WifiReading.NotOnWifi, nets.lost(3))
+    }
 }
